@@ -6,6 +6,7 @@
 #include "esp_log.h"
 #include <esp_timer.h>
 
+#include <atomic>
 #include <iomanip>
 #include <sstream>
 
@@ -51,6 +52,7 @@ long auto_interval = 0;
 bool autostartIsEnabled = false;
 
 int countRounds = 0;
+static std::atomic<unsigned> lastRoundMs{0};
 bool isPlannedReboot = false;
 
 static const char *TAG = "MAINCTRL";
@@ -550,6 +552,14 @@ esp_err_t handler_openmetrics(httpd_req_t *req)
 
         // device uptime
         response += createMetric(metricNamePrefix + "_uptime_seconds", "device uptime in seconds", "gauge", std::to_string((long)getUpTime())); 
+
+        const int powerSave = getWifiPowerSave();
+        if (powerSave >= 0)
+            response += createMetric(metricNamePrefix + "_wifi_power_save", "modem sleep enabled", "gauge", std::to_string(powerSave));
+        response += createMetric(metricNamePrefix + "_wifi_reconnects_total", "station associations after first connection", "counter", std::to_string(getWifiReconnects()));
+        response += createMetric(metricNamePrefix + "_wifi_roaming_scans_total", "completed roaming scans", "counter", std::to_string(getWifiScans()));
+        response += createMetric(metricNamePrefix + "_last_wifi_scan_duration_seconds", "duration of last roaming scan", "gauge", std::to_string(getLastWifiScanMs() / 1000.0));
+        response += createMetric(metricNamePrefix + "_last_round_duration_seconds", "last scheduled round including maintenance", "gauge", std::to_string(lastRoundMs.load() / 1000.0));
 
         // data aquisition round
         response += createMetric(metricNamePrefix + "_rounds_total", "data aquisition rounds since device startup", "counter", std::to_string(countRounds));
@@ -1741,7 +1751,9 @@ void task_autodoFlow(void *pvParameter)
         wifiRoamByScanning();
 #endif
 
+        checkWifiPowerSave();
         fr_delta_ms = (esp_timer_get_time() - fr_start) / 1000;
+        lastRoundMs = fr_delta_ms;
 
         if (auto_interval > fr_delta_ms)
         {
