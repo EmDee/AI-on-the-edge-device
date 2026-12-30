@@ -12,6 +12,11 @@ int get_WIFI_RSSI();
 std::string* getHostname();
 
 bool getWIFIisConnected();
+void checkWifiPowerSave();
+int getWifiPowerSave();
+unsigned getWifiReconnects();
+unsigned getWifiScans();
+unsigned getLastWifiScanMs();
 void WIFIDestroy();
 
 #if (defined WLAN_USE_MESH_ROAMING && defined WLAN_USE_MESH_ROAMING_ACTIVATE_CLIENT_TRIGGERED_QUERIES)

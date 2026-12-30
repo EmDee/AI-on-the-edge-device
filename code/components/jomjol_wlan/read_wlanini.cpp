@@ -146,6 +146,18 @@ int LoadWlanFromFile(std::string fn)
                 LogFile.WriteToFile(ESP_LOG_INFO, TAG, "DNS: " + wlan_config.dns);
             }
 
+            else if (splitted.size() > 1 && toUpper(splitted[0]) == "WIFIPOWERSAVE") {
+                tmp = toUpper(trim(splitted[1]));
+                if (tmp.size() >= 2 && tmp.front() == '"' && tmp.back() == '"')
+                    tmp = tmp.substr(1, tmp.size() - 2);
+                if (tmp == "TRUE" || tmp == "1")
+                    wlan_config.wifi_power_save = true;
+                else if (tmp == "FALSE" || tmp == "0")
+                    wlan_config.wifi_power_save = false;
+                else
+                    LogFile.WriteToFile(ESP_LOG_WARN, TAG, "Ignoring invalid WIFIPowerSave");
+            }
+
             else if ((splitted.size() > 1) && (toUpper(splitted[0]) == "HTTP_USERNAME")){
                 tmp = splitted[1];
                 if ((tmp[0] == '"') && (tmp[tmp.length()-1] == '"')){

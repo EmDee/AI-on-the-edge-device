@@ -1,5 +1,7 @@
 #include "connect_wlan.h"
 
+#include <atomic>
+#include "esp_timer.h"
 #include <string.h>
 #include <stdlib.h>
 #include <fstream>
@@ -55,7 +57,44 @@
 static const char *TAG = "WIFI";
 
 static bool APWithBetterRSSI = false;
-static bool WIFIConnected = false;
+static std::atomic<bool> WIFIConnected{false};
+static std::atomic<unsigned> reconnects{0}, scans{0}, lastScanMs{0};
+
+unsigned getWifiReconnects() { return reconnects.load(); }
+unsigned getWifiScans() { return scans.load(); }
+unsigned getLastWifiScanMs() { return lastScanMs.load(); }
+
+// Report what the driver is using, even if a previous request failed.
+int getWifiPowerSave()
+{
+    wifi_ps_type_t mode;
+    if (esp_wifi_get_ps(&mode) != ESP_OK)
+        return -1;
+    return mode == WIFI_PS_NONE ? 0 : 1;
+}
+
+static void applyWifiPowerSave(bool force)
+{
+    const auto target = wlan_config.wifi_power_save ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE;
+    wifi_ps_type_t mode;
+    const bool matched = esp_wifi_get_ps(&mode) == ESP_OK && mode == target;
+    if (matched && !force)
+        return;
+    const auto err = esp_wifi_set_ps(target);
+    if (err != ESP_OK || esp_wifi_get_ps(&mode) != ESP_OK || mode != target) {
+        LogFile.WriteToFile(ESP_LOG_WARN, TAG, "Could not verify WiFi power save setting");
+    } else if (!matched) {
+        LogFile.WriteToFile(ESP_LOG_INFO, TAG, wlan_config.wifi_power_save ?
+                            "WiFi power save enabled" : "WiFi power save disabled");
+    }
+}
+
+void checkWifiPowerSave()
+{
+    if (WIFIConnected)
+        applyWifiPowerSave(false);
+}
+
 static int WIFIReconnectCnt = 0;
 
 esp_netif_t *my_sta;
@@ -412,7 +451,12 @@ void wifiRoamByScanning(void)
 {
 	if (wlan_config.rssi_threshold != 0 && get_WIFI_RSSI() != -127 && (get_WIFI_RSSI() < wlan_config.rssi_threshold)) {
 		LogFile.WriteToFile(ESP_LOG_DEBUG, TAG, "Roaming: Start scan of all channels for SSID " + wlan_config.ssid);
-		wifi_scan();
+        const int64_t start = esp_timer_get_time();
+        wifi_scan();
+        lastScanMs = (esp_timer_get_time() - start) / 1000;
+        ++scans;
+        LogFile.WriteToFile(ESP_LOG_INFO, TAG, "Roaming scan took " +
+                            std::to_string(getLastWifiScanMs()) + " ms");
 
 		if (APWithBetterRSSI) {
 			APWithBetterRSSI = false;
@@ -489,6 +533,13 @@ static void event_handler(void* arg, esp_event_base_t event_base, int32_t event_
 	}	
 	else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_CONNECTED) 
 	{
+        static bool associatedBefore = false; // Only accessed on the event loop
+        if (associatedBefore) {
+            ++reconnects;
+            LogFile.WriteToFile(ESP_LOG_INFO, TAG, "WiFi reconnected");
+        }
+        associatedBefore = true;
+        applyWifiPowerSave(true);
         LogFile.WriteToFile(ESP_LOG_INFO, TAG, "Connected to: " + wlan_config.ssid + ", RSSI: " + 
 												std::to_string(get_WIFI_RSSI()));
 
@@ -503,6 +554,7 @@ static void event_handler(void* arg, esp_event_base_t event_base, int32_t event_
 	}	
 	else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) 
 	{
+        applyWifiPowerSave(true);
         WIFIConnected = true;
 		WIFIReconnectCnt = 0;
 
@@ -651,6 +703,7 @@ esp_err_t wifi_init_sta(void)
 		return retval;
 	}
 
+    applyWifiPowerSave(true);
     if (!wlan_config.hostname.empty())
     {
         retval = esp_netif_set_hostname(my_sta, wlan_config.hostname.c_str());
