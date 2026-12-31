@@ -1,3 +1,4 @@
+#include "TransferTrial.h"
 #include "Performance.h"
 #include "server_help.h"
 
@@ -32,7 +33,7 @@ bool endsWith(std::string const &str, std::string const &suffix)
     return str.compare(str.length() - suffix.length(), suffix.length(), suffix) == 0;
 }
 
-esp_err_t send_file(httpd_req_t *req, std::string filename)
+esp_err_t send_file(httpd_req_t *req, std::string filename, bool webAsset)
 {
     std::string _filename_old = filename;
     struct stat file_stat;
@@ -62,6 +63,12 @@ esp_err_t send_file(httpd_req_t *req, std::string filename)
         return ESP_FAIL;
     }
 
+#ifdef METER_TCP_TRIAL
+    // Use the on-wire size, including precompressed assets. The other
+    // send_file callers serve camera output and must not inherit the cap.
+    const bool knownSize = webAsset && (_gz_file_exists || stat(filename.c_str(), &file_stat) == 0);
+    trial::Transfer transfer(req, knownSize && file_stat.st_size >= trial::largeAssetBytes);
+#endif
     ESP_LOGD(TAG, "Sending file: %s ...", filename.c_str());
 
     /* For all files with the following file extention tell the webbrowser to cache them for 12h */

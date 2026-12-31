@@ -230,9 +230,6 @@ esp_err_t starttime_get_handler(httpd_req_t *req)
 
 esp_err_t hello_main_handler(httpd_req_t *req)
 {
-#ifdef METER_TCP_TRIAL
-    trial::Transfer transfer(req);
-#endif
 #ifdef DEBUG_DETAIL_ON      
     LogFile.WriteHeapInfo("hello_main_handler - Start");
 #endif
@@ -307,7 +304,7 @@ esp_err_t hello_main_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    res = send_file(req, filetosend);   // send_file() already terminates the chunked response
+    res = send_file(req, filetosend, true);   // send_file() already terminates the chunked response
 
     if (res != ESP_OK)
         return res;

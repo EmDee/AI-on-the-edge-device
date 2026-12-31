@@ -2,7 +2,15 @@
 
 Build with `pio run -e esp32cam-tcp`. This environment raises lwIP's
 per-connection TCP send buffer from four to eight 1,440-byte segments
-for all connections. Ordinary requests use the server's standard sender.
+for all connections. Static Web UI assets at least 32 KiB on disk use the
+two-segment limit by default, based on the compressed file when available.
+The cutoff keeps small resources on the standard sender. Camera responses,
+API handlers and the file manager retain their normal behavior. Native IPv6
+clients use the standard sender. The regular esp32cam build is unchanged.
+
+Large assets return `X-TX-Profile: limit` when the override is installed,
+including requests with cache-busting parameters. For a direct comparison
+use exactly `?tx=wide` on a large asset to select the standard sender.
 
 Use GET on `/img_tmp/alg_roi.jpg` or `/flow_overview.jpg` with exactly one
 of the following queries. Check the returned `X-TX-Profile` header and
@@ -18,7 +26,7 @@ The limiter supports IPv4 clients including IPv4-mapped addresses. The
 send override is scoped to the current handler on the plain HTTP server.
 Recheck the private lwIP PCB layout and HTTPD default send symbol when
 changing ESP-IDF from 5.4.1. The limiter delays the HTTP handler and can
-block unrelated requests, so use it only in controlled comparisons.
+block unrelated requests. Check concurrent status requests when tuning it.
 
 At `/metrics?detail=1`, the full-buffer, retry, timeout recovery, fast
 recovery and zero-window counters count one-second observations across
