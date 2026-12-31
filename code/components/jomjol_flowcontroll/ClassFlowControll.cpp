@@ -817,20 +817,9 @@ esp_err_t ClassFlowControll::GetJPGStream(std::string _fn, httpd_req_t *req)
                 }
             }
             else {
-                if (flowalignment && flowalignment->AlgROI) {
-                    httpd_resp_set_type(req, "image/jpeg");
-                    result = httpd_resp_send(req, (const char *)flowalignment->AlgROI->data, flowalignment->AlgROI->size);
-                }
-                else {
-                    LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "ClassFlowControll::GetJPGStream: alg_roi.jpg cannot be served -> alg.jpg is going to be served!");
-                    if (flowalignment && flowalignment->ImageBasis->ImageOkay()) {
-                        _send = flowalignment->ImageBasis;
-                    }
-                    else {
-                        httpd_resp_send(req, NULL, 0);
-                        return ESP_OK;
-                    }
-                }
+                if (!flowalignment)
+                    return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Alignment unavailable");
+                result = flowalignment->sendPreview(req);
             }
         #else
             if (!flowalignment) {

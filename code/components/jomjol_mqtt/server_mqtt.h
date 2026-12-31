@@ -7,6 +7,7 @@
 
 #include "ClassFlowDefineTypes.h"
 
+bool isHomeassistantDiscoveryEnabled();
 void SetHomeassistantDiscoveryEnabled(bool enabled);
 void mqttServer_setParameter(std::vector<NumberPost*>* _NUMBERS, int interval, float roundInterval);
 void mqttServer_setMeterType(std::string meterType, std::string valueUnit, std::string timeUnit,std::string rateUnit);

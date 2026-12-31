@@ -1,3 +1,4 @@
+#include "Performance.h"
 #include "server_help.h"
 
 #include <stdio.h>
@@ -41,6 +42,7 @@ esp_err_t send_file(httpd_req_t *req, std::string filename)
     std::string _filename_temp = std::string(filename) + ".gz";
 
     // Checks whether the file is available as .gz
+    const auto openStart = esp_timer_get_time();
     if (stat(_filename_temp.c_str(), &file_stat) == 0)
     {
         filename = _filename_temp;
@@ -50,6 +52,7 @@ esp_err_t send_file(httpd_req_t *req, std::string filename)
     }
 
     FILE *fd = fopen(filename.c_str(), "r");
+    perf::sdRead.record(esp_timer_get_time() - openStart);
     if (!fd)
     {
         ESP_LOGE(TAG, "Failed to read file: %s", filename.c_str());
@@ -105,10 +108,16 @@ esp_err_t send_file(httpd_req_t *req, std::string filename)
     do
     {
         /* Read file in chunks into the scratch buffer */
-        chunksize = fread(chunk, 1, SERVER_HELPER_SCRATCH_BUFSIZE, fd);
+        {
+            perf::Timer readTime(perf::sdRead);
+            chunksize = fread(chunk, 1, SERVER_HELPER_SCRATCH_BUFSIZE, fd);
+        }
 
         /* Send the buffer contents as HTTP response chunk */
-        if (httpd_resp_send_chunk(req, chunk, chunksize) != ESP_OK)
+        const auto start = esp_timer_get_time();
+        const auto sent = httpd_resp_send_chunk(req, chunk, chunksize);
+        perf::fileSend.record(esp_timer_get_time() - start);
+        if (sent != ESP_OK)
         {
             fclose(fd);
             ESP_LOGE(TAG, "File sending failed!");

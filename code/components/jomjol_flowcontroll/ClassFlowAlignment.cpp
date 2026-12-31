@@ -1,4 +1,6 @@
 #include "ClassFlowAlignment.h"
+#include "Performance.h"
+#include <cstring>
 #include "ClassFlowTakeImage.h"
 #include "ClassFlow.h"
 #include "MainFlowControl.h"
@@ -29,6 +31,7 @@ void ClassFlowAlignment::SetInitialParameter(void)
     ImageTMP = NULL;
 #ifdef ALGROI_LOAD_FROM_MEM_AS_JPG
     AlgROI = (ImageData *)malloc_psram_heap(std::string(TAG) + "->AlgROI", sizeof(ImageData), MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
+    if (AlgROI) AlgROI->size = 0;
 #endif
     previousElement = NULL;
     disabled = false;
@@ -167,13 +170,55 @@ string ClassFlowAlignment::getHTMLSingleStep(string host)
     return result;
 }
 
+#ifdef ALGROI_LOAD_FROM_MEM_AS_JPG
+void ClassFlowAlignment::publishPreview(CImageBasis *image)
+{
+    // Only the annotated display JPEG is compressed. Recognition uses RGB pixels.
+    ImageData *encoded = image->writeToMemoryAsJPG(65);
+    if (encoded && encoded->size > 0 && encoded->size <= sizeof(AlgROI->data)) {
+        std::lock_guard<std::mutex> guard(previewLock);
+        memcpy(AlgROI->data, encoded->data, encoded->size);
+        AlgROI->size = encoded->size;
+        perf::previewBytes = encoded->size;
+    }
+    delete encoded;
+}
+
+esp_err_t ClassFlowAlignment::sendPreview(httpd_req_t *req)
+{
+    // A transfer can span multiple rounds. Never hold the lock during socket I/O.
+    size_t size = 0;
+    uint8_t *copy = nullptr;
+    {
+        std::lock_guard<std::mutex> guard(previewLock);
+        if (AlgROI && AlgROI->size && AlgROI->size <= sizeof(AlgROI->data)) {
+            size = AlgROI->size;
+            copy = static_cast<uint8_t *>(heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+            if (copy) memcpy(copy, AlgROI->data, size);
+        }
+    }
+    if (!copy) {
+        httpd_resp_set_status(req, "503 Service Unavailable");
+        return httpd_resp_sendstr(req, "Preview unavailable");
+    }
+    httpd_resp_set_type(req, "image/jpeg");
+    const auto start = esp_timer_get_time();
+    const auto result = httpd_resp_send(req, reinterpret_cast<const char *>(copy), size);
+    perf::previewSend.record(esp_timer_get_time() - start);
+    heap_caps_free(copy);
+    return result;
+}
+#endif
+
 bool ClassFlowAlignment::doFlow(string time)
 {
 #ifdef ALGROI_LOAD_FROM_MEM_AS_JPG
     // AlgROI needs to be allocated before ImageTMP to avoid heap fragmentation
     if (!AlgROI)  {
+        std::lock_guard<std::mutex> guard(previewLock);
         AlgROI = (ImageData *)heap_caps_realloc(AlgROI, sizeof(ImageData), MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
 
+        if (AlgROI) AlgROI->size = 0;
         if (!AlgROI) {
             LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "Can't allocate AlgROI");
             LogFile.WriteHeapInfo("ClassFlowAlignment-doFlow");
@@ -181,7 +226,7 @@ bool ClassFlowAlignment::doFlow(string time)
     }
 
     if (AlgROI) {
-        ImageBasis->writeToMemoryAsJPG((ImageData *)AlgROI, 90);
+        publishPreview(ImageBasis);
     }
 #endif
 
@@ -245,7 +290,7 @@ bool ClassFlowAlignment::doFlow(string time)
 
         flowctrl.DigitDrawROI(ImageTMP);
         flowctrl.AnalogDrawROI(ImageTMP);
-        ImageTMP->writeToMemoryAsJPG((ImageData *)AlgROI, 90);
+        publishPreview(ImageTMP);
     }
 #endif
 

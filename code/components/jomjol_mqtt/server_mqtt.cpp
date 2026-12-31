@@ -1,6 +1,7 @@
 #ifdef ENABLE_MQTT
 #include <string>
 #include <sstream>
+#include <atomic>
 #include <iomanip>
 #include <vector>
 
@@ -25,7 +26,8 @@ extern const char* libfive_git_branch(void);
 extern std::string getFwVersion(void);
 
 std::vector<NumberPost*>* NUMBERS;
-bool HomeassistantDiscovery = false;
+static std::atomic<bool> HomeassistantDiscovery{false};
+bool isHomeassistantDiscoveryEnabled() { return HomeassistantDiscovery.load(); }
 std::string meterType = "";
 std::string valueUnit = "";
 std::string timeUnit = "";

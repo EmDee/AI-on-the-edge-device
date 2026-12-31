@@ -1,353 +1,200 @@
-<!DOCTYPE html>
-<html lang="en" xml:lang="en"> 
+<!doctype html>
+<html lang="en">
 <head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Overview</title>
-<meta charset="UTF-8" />
-
 <style>
-.tg  {
-	border-collapse:collapse;
-	border-spacing:0;
-	width:100%;
-	min-width:600px;
-	height:100%;
-	color:darkslategray;
-	}
-	
-.tg th{
-	min-width:325px;
-	width:325px;
-	height:20px;
-	font-size:18px;
-	text-align:left;
-	font-weight:bold;
-	padding:5px 10px 5px 10px;
-	overflow:hidden;
-	word-break:normal;
-	background-color:lightgrey;
-	}
-
-.tg td{
-	font-size:15px;
-	padding:5px 10px 5px 10px;
-	overflow:hidden;
-	word-break:normal;
-	}
-
-.tg .tg-1{
-	font-size:15px;
-	vertical-align: top;
-	font-family:Arial, Helvetica, sans-serif !important;
-	}
-
-.tg .tg-2{
-	height:52px;
-	font-size:15px;
-	padding:3px 0px 3px 10px;
-	vertical-align:middle;
-	font-family:Arial, Helvetica, sans-serif !important;
-	}
-
-.tg .tg-3{
-	height:45px;
-	font-size:15px;
-	padding:3px 10px 3px 10px;
-	vertical-align:middle;
-	font-family:Arial, Helvetica, sans-serif !important;
-	}
-
-.tg .tg-4{
-	height:fit-content;
-	font-size:15px;
-	padding:5px 10px 5px 10px;
-	vertical-align:text-top;
-	font-family:Arial, Helvetica, sans-serif !important;
-	}
+* { box-sizing: border-box }
+body { margin: 0; color: #233942; font: 15px/1.45 Arial, sans-serif }
+header, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem }
+header { padding: .8rem 0 }
+button { font: inherit; background: #136960; color: white; border: 0; border-radius: 5px;
+         padding: .45rem .85rem; cursor: pointer }
+button:disabled { opacity: .6; cursor: wait }
+input { accent-color: #136960; vertical-align: middle }
+main { display: grid; grid-template-columns: minmax(270px, 2fr) 3fr; gap: 1rem }
+section { border: 1px solid #cbd9dc; border-radius: 8px; overflow: hidden; align-self: start }
+h2 { margin: 0; background: #eaf2f3; font-size: 1rem; padding: .6rem .9rem }
+dl { margin: 0; padding: .8rem .9rem }
+dt { color: #48606a; font-size: .88rem }
+dd { margin: 0 0 .65rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+#value { font-size: 1.65rem; font-weight: bold; color: #115c55 }
+dd div { display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap }
+.actions, #previewState { margin: .85rem }
+#timestamp, #previewState { color: #50636a; font-size: .9rem }
+#notice { color: #943d16; margin-bottom: .5rem }
+img { display: block; width: 100%; height: auto }
+img[hidden] { display: none }
+@media (max-width: 650px) { main { grid-template-columns: 1fr } }
 </style>
-
 </head>
+<body>
+<header>
+    <button id="refresh">Refresh readings</button>
+    <label><input id="auto" type="checkbox" checked> Refresh every 5 minutes</label>
+    <span id="timestamp" role="status"></span>
+</header>
+<div id="notice" role="alert"></div>
+<main>
+<section>
+    <h2>Meter readings</h2>
+    <dl>
+        <dt>Value</dt><dd id="value"></dd>
+        <dt>Previous value</dt><dd id="prevalue"></dd>
+        <dt>Raw value</dt><dd id="raw"></dd>
+        <dt>Value status</dt><dd id="error"></dd>
+        <dt>Process state</dt><dd id="statusflow"></dd>
+    </dl>
+    <h2>System info</h2>
+    <dl>
+        <dt>Device time</dt><dd id="sntp_date"></dd>
+        <dt>CPU temperature</dt><dd id="cputemp"></dd>
+        <dt>Wi-Fi signal</dt><dd id="rssi"></dd>
+        <dt>Uptime</dt><dd id="uptime"></dd>
+        <dt>Reading round</dt><dd id="round"></dd>
+    </dl>
+</section>
+<section>
+    <h2>Camera preview</h2>
+    <div class="actions">
+        <button id="preview">Load preview</button>
+        <label><input type="checkbox" id="autoPreview"> Load after readings</label>
+    </div>
+    <p id="previewState" role="status">Load the most recent image when needed.</p>
+    <img id="img" alt="Meter with recognition regions" hidden>
+</section>
+</main>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const clock = () => new Date().toLocaleTimeString();
+let busy = false;
+let nextRefresh;
+const interval = 300000;
 
-<body style="font-family: arial">
+for (const id of ['auto', 'autoPreview']) {
+    const key = 'meter.overview.' + id;
+    const input = byId(id);
+    try {
+        const saved = localStorage.getItem(key);
+        if (saved !== null) input.checked = saved === 'true';
+    } catch (_) { /* Storage is optional. */ }
+    input.onchange = () => {
+        try { localStorage.setItem(key, input.checked); } catch (_) {}
+        if (id === 'auto' && input.checked) nextRefresh = Date.now() + interval;
+    };
+}
 
-	<table class="tg">
-		<tr>
-			<th class="th">Value</th>
-			<td class="tg-1" rowspan="13">
-				<img style="padding-left: 5px; padding-top: 0px; max-width:100%; width:100%; height:auto;" id="img" src="">
-			</td>
-		</tr>	 
-		<tr>	
-			<td class="tg-2">
-				<div id="value"></div>
-			</td>	
-		</tr>
-		<tr>
-			<th class="th">Previous Value</th>
-		</tr>	
-		<tr>	
-			<td class="tg-2">
-				<div id="prevalue"></div>
-			</td>	
-		</tr>
-		<tr>
-			<th class="th">Raw Value</th>
-		</tr>	
-		<tr>	
-			<td class="tg-2">
-				<div id="raw"></div>
-			</td>	
-		</tr>
-		<tr>
-			<th class="th">Value Status</th>
-		</tr>	
-		<tr>	
-			<td class="tg-2">
-				<div id="error"></div>
-			</td>	
-		</tr>
-		<tr>
-			<th class="th">Process State</th>
-		</tr>	
-		<tr>	
-			<td class="tg-3">
-				<div id="statusflow" ></div>
-			</td>
-		</tr>  
-		<tr>
-			<th class="th">System Info</th>
-		</tr>	
-		<tr>	
-			<td class="tg-4">
-				<div id="sntp_date" ></div>
-				<div id="timestamp" ></div>	
-				<div id="cputemp" ></div>	
-				<div id="rssi" ></div>
-				<div>
-					<span id="uptime" ></span>
-					<span id="round" ></span>
-				</div>
-			</td>
-		</tr>
-	</table>
+function setBusy(state) {
+    busy = state;
+    byId('refresh').disabled = byId('preview').disabled = state;
+}
 
-	<script type="text/javascript" src="jquery-3.6.0.min.js?v=$COMMIT_HASH"></script>
-	<script type="text/javascript" src="common.js?v=$COMMIT_HASH"></script> 
-	<script type="text/javascript" src="readconfigcommon.js?v=$COMMIT_HASH"></script>
-	<script type="text/javascript" src="readconfigparam.js?v=$COMMIT_HASH"></script>
-	
-	<script type="text/javascript">
-		function addZero(i) {
-			if (i < 10) {
-				i = "0" + i;
-			}
-			return i;
-		}
+async function get(path, timeout, binary = false) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout);
+    try {
+        const response = await fetch(path, {cache: 'no-store', signal: controller.signal});
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return binary ? await response.blob() : await response.text();
+    } finally { clearTimeout(timer); }
+}
 
-		$(document).ready(function() {
-			LoadData();
-			LoadROIImage();
-		});
+function readings(text) {
+    const entries = Object.entries(JSON.parse(text));
+    if (!entries.length) throw new Error('No sequences');
+    for (const [id, key] of Object.entries({value:'value', prevalue:'pre', raw:'raw', error:'error'})) {
+        const field = byId(id);
+        field.replaceChildren();
+        for (const [name, data] of entries) {
+            const row = document.createElement('div');
+            if (entries.length > 1 || name !== 'main') {
+                const label = document.createElement('span');
+                label.textContent = name;
+                row.append(label);
+            }
+            const value = document.createElement('span');
+            value.textContent = data[key] === '' || data[key] == null ? '—' : data[key];
+            row.append(value);
+            field.append(row);
+        }
+    }
+    byId('timestamp').textContent = 'Readings retrieved at ' + clock();
+}
 
-		function LoadData(){
-			loadValue("value", "value", "border-collapse: collapse; width: 100%");
-			loadValue("raw", "raw", "border-collapse: collapse; width: 100%");
-			loadValue("prevalue", "prevalue", "border-collapse: collapse; width: 100%");
-			loadValue("error", "error", "border-collapse: collapse; width: 100%");
-			loadStatus();
-			loadSntpDate();
-			loadCPUTemp();
-			loadRSSI();
-			loadUptime();
-			loadRoundCounter();
-		}
+function systemInfo(text) {
+    const data = {};
+    for (const line of text.split('\n')) {
+        const match = /^ai_on_the_edge_device_(\w+)\s+([-\d.]+)/.exec(line);
+        if (match) data[match[1]] = Number(match[2]);
+    }
+    const seconds = data.uptime_seconds;
+    if (![seconds, data.cpu_temperature_celsius, data.rssi_dbm, data.rounds_total].every(Number.isFinite))
+        throw new Error('Incomplete metrics');
+    byId('cputemp').textContent = data.cpu_temperature_celsius + ' °C';
+    byId('rssi').textContent = data.rssi_dbm + ' dBm';
+    byId('uptime').textContent = Math.floor(seconds/86400) + ' d ' +
+        Math.floor(seconds/3600)%24 + ' h ' + Math.floor(seconds/60)%60 + ' min';
+    byId('round').textContent = data.rounds_total;
+}
 
-		function LoadROIImage(){
-			var d = new Date();
-			var timestamp = d.getTime();
-			var h = addZero(d.getHours());
-			var m = addZero(d.getMinutes());
-			var s = addZero(d.getSeconds());
-			document.getElementById("img").src = getDomainname() + '/img_tmp/alg_roi.jpg?timestamp=' + timestamp;
-			$('#timestamp').html("Last Page Refresh:" + (h + ":" + m + ":" + s));
-		}
+async function preview() {
+    if (busy) return;
+    setBusy(true);
+    const state = byId('previewState');
+    const img = byId('img');
+    state.textContent = 'Loading preview…';
+    img.hidden = true;
+    let url;
+    try {
+        const blob = await get('/img_tmp/alg_roi.jpg', 45000, true);
+        url = URL.createObjectURL(blob);
+        img.src = url;
+        await img.decode();
+        img.hidden = false;
+        state.textContent = 'Image retrieved at ' + clock();
+        byId('preview').textContent = 'Reload preview';
+    } catch (_) {
+        state.textContent = 'Preview unavailable. Use the button to retry.';
+    } finally {
+        if (url) URL.revokeObjectURL(url);
+        setBusy(false);
+    }
+}
 
-		function Refresh() {
-			setTimeout (function() {
-				LoadData();
-				LoadROIImage();
-				Refresh();
-			}, 300000);
-		}
+async function refresh() {
+    if (busy) return;
+    setBusy(true);
+    const failures = [];
+    byId('notice').textContent = '';
+    // One request at a time. Show readings before waiting for device metadata.
+    for (const [path, name, render] of [
+        ['/json', 'readings', readings],
+        ['/statusflow', 'process state', text => byId('statusflow').textContent = text],
+        ['/metrics', 'system info', systemInfo],
+        ['/date', 'device time', text => byId('sntp_date').textContent = text]
+    ]) {
+        try { render(await get(path, 12000)); }
+        catch (_) {
+            failures.push(name);
+            byId('notice').textContent = 'Could not refresh ' + failures.join(', ') +
+                '. Previously displayed values may be stale.';
+        }
+    }
+    setBusy(false);
+    nextRefresh = Date.now() + interval;
+    if (!failures.length && byId('autoPreview').checked && !document.hidden) await preview();
+}
 
-		function loadStatus() {
-			url = domainname + '/statusflow';     
-			var xhttp = new XMLHttpRequest();
-			xhttp.onreadystatechange = function() {
-				if (this.readyState == 4 && this.status == 200) {
-					var _rsp = xhttp.responseText;
-					$('#statusflow').html(_rsp);
-				}
-			}
-			
-			xhttp.open("GET", url, true);
-			xhttp.send();
-		}
-
-		function loadCPUTemp() {
-			url = domainname + '/cpu_temperature';     
-			var xhttp = new XMLHttpRequest();
-			xhttp.onreadystatechange = function() {
-				if (this.readyState == 4 && this.status == 200) {
-					var _rsp = xhttp.responseText;
-					$('#cputemp').html("CPU Temperature: " +_rsp + "°C");
-				}
-			}
-			
-			xhttp.open("GET", url, true);
-			xhttp.send();
-		}
-
-		function loadRSSI() {
-			url = domainname + '/rssi';     
-			var xhttp = new XMLHttpRequest();
-			xhttp.onreadystatechange = function() {
-				if (this.readyState == 4 && this.status == 200) {
-					var _rsp = xhttp.responseText;
-				
-					if (_rsp >= -55) {
-						$('#rssi').html("WIFI Signal: Excellent (" + _rsp + "dBm)");
-					}
-					else if (_rsp < -55 && _rsp >= -67) {
-						$('#rssi').html("WIFI Signal: Good (" + _rsp + "dBm)");
-					}
-					else if (_rsp < -67 && _rsp >= -78) {
-						$('#rssi').html("WIFI Signal: Fair (" + _rsp + "dBm)");
-					}
-					else if (_rsp < -78 && _rsp >= -85) {
-						$('#rssi').html("WIFI Signal: Weak (" + _rsp + "dBm)");
-					}
-					else {
-						$('#rssi').html("WIFI Signal: Unreliable (" + _rsp + "dBm)");
-					}
-				}
-			}
-			
-			xhttp.open("GET", url, true);
-			xhttp.send();		
-		}
-
-		function loadSntpDate() {
-			url = domainname + '/date';
-			var xhttp = new XMLHttpRequest();
-			xhttp.onreadystatechange = function () {
-				if (this.readyState == 4 && this.status == 200) {
-					var _rsp = xhttp.responseText;
-					$('#sntp_date').html("Date/Time on device: " + _rsp);
-				}
-			}
-
-			xhttp.open("GET", url, true);
-			xhttp.send();
-		}
-
-		function loadUptime() {
-			url = domainname + '/uptime';     
-			var xhttp = new XMLHttpRequest();
-			xhttp.onreadystatechange = function() {
-				if (this.readyState == 4 && this.status == 200) {
-					var _rsp = xhttp.responseText;
-					$('#uptime').html("Uptime: " + _rsp);
-				}
-			}
-			
-			xhttp.open("GET", url, true);
-			xhttp.send();
-		}
-
-		function loadRoundCounter() {
-			url = domainname + '/info?type=Round';     
-			var xhttp = new XMLHttpRequest();
-			xhttp.onreadystatechange = function() {
-				if (this.readyState == 4 && this.status == 200) {
-					var _rsp = xhttp.responseText;
-					$('#round').html("(Round: " + _rsp + ")");
-				}
-			}
-			
-			xhttp.open("GET", url, true);
-			xhttp.send();
-		}
-
-		function loadValue(_type, _div, _style) {
-			url = domainname + '/value?all=true&type=' + _type;     
-			var xhttp = new XMLHttpRequest();
-			xhttp.onreadystatechange = function() {
-				if (this.readyState == 4 && this.status == 200) {
-					var _rsp = xhttp.responseText;
-					var _split = _rsp.split("\r");
-					
-					if (typeof _style == undefined) {
-						out = "<table>";
-					}
-					else {
-						out = "<table style=\"" + _style + "\">";
-					}
-
-					if (_split.length == 1) {
-						var _zer = ZerlegeZeile(_split[0], "\t")
-					
-						if (_zer.length > 1) {
-							out = _zer[1];
-						}
-						else {
-							out = "";
-						}
-					}
-					else {
-						for (var j = 0; j < _split.length; ++j) {
-							var _zer = ZerlegeZeile(_split[j], "\t")
-						
-							if (_zer.length == 1) {
-								out = out + "<tr><td style=\"width: 22%; padding: 3px 5px; text-align: left; vertical-align:middle; border: 1px solid lightgrey\">" + 
-								_zer[0] + "</td><td style=\"padding: 3px 5px; text-align: left; vertical-align:middle; border: 1px solid lightgrey\"> </td></tr>"; 
-							}
-							else {
-								out = out + "<tr><td style=\"width: 22%; padding: 3px 5px; text-align: left; vertical-align:middle; border: 1px solid lightgrey\">" + 
-								_zer[0] + "</td><td style=\"padding: 3px 5px; text-align: left; vertical-align:middle; border: 1px solid lightgrey\" >" + _zer[1] + "</td></tr>";
-							}
-						}
-						out = out + "</table>"
-					}
-				document.getElementById(_div).innerHTML = out;
-				}
-			};
-			
-			xhttp.open("GET", url, true);
-			xhttp.send();		
-		}
-
-		/* 
-		function setImageMaxWidth() {
-			loadConfig(domainname); 
-			ParseConfig();
-			param = getConfigParameters();
-			
-			if(param["TakeImage"]["CamFrameSize"].value == "QVGA") {
-				document.getElementById("img").style.maxWidth = "320px";
-			}
-			else {
-				document.getElementById("img").style.maxWidth = "640px";
-			}
-		}
-		*/
-		function init(){
-			domainname = getDomainname();
-			// setImageMaxWidth(); // CamFrameSize was replaced by zoom - CamFrameSize is no longer needed/used for zoom 
-			Refresh();
-		}
-
-		init();
-
-	</script>
+function refreshIfDue() {
+    if (byId('auto').checked && !document.hidden && Date.now() >= nextRefresh) refresh();
+}
+byId('refresh').onclick = refresh;
+byId('preview').onclick = preview;
+document.addEventListener('visibilitychange', refreshIfDue);
+setInterval(refreshIfDue, 5000);
+refresh();
+</script>
 </body>
 </html>

@@ -1,4 +1,6 @@
+#include "Performance.h"
 #include "server_main.h"
+#include "server_mqtt.h"
 
 #include <string>
 
@@ -58,6 +60,17 @@ esp_err_t info_get_handler(httpd_req_t *req)
 
     httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
 
+    if (_task == "Overview") {
+        // The menu needs just these four lines, never the full config file.
+        bool discovery = false;
+#ifdef ENABLE_MQTT
+        discovery = isHomeassistantDiscoveryEnabled();
+#endif
+        const std::string info = std::string(wlan_config.hostname) + "\n" +
+            getFwVersion() + "\n" + getHTMLversion() + "\n" + (discovery ? "true" : "false");
+        httpd_resp_set_type(req, "text/plain");
+        return httpd_resp_sendstr(req, info.c_str());
+    }
     if (_task.compare("GitBranch") == 0)
     {
         httpd_resp_sendstr(req, libfive_git_branch());
@@ -473,6 +486,7 @@ httpd_handle_t start_webserver(void)
     // Start the httpd server
     ESP_LOGI(TAG, "Starting server on port: '%d'", config.server_port);
     if (httpd_start(&server, &config) == ESP_OK) {
+        perf::startSampling();
         // Set URI handlers
         ESP_LOGI(TAG, "Registering URI handlers");
         return server;

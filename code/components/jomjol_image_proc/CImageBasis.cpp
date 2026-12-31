@@ -19,7 +19,7 @@ using namespace std;
 
 static const char *TAG = "C IMG BASIS";
 
-bool jpgFileTooLarge = false;   // JPG creation verfication
+
 
 
 //#define DEBUG_DETAIL_ON
@@ -61,57 +61,45 @@ uint8_t * CImageBasis::RGBImageGet()
 }
 
 
-void writejpghelp(void *context, void *data, int size)
+// Keep each encoder's state private. Publish only complete JPEGs.
+struct JpegOutput {
+    ImageData *image;
+    bool full;
+};
+
+static void writejpghelp(void *context, void *data, int size)
 {
-//    ESP_LOGD(TAG, "Size all: %d, size %d", ((ImageData*)context)->size, size);
-    ImageData* _zw = (ImageData*) context;
-    uint8_t *voidstart = _zw->data;
-    uint8_t *datastart = (uint8_t*) data;
-    
-    if ((_zw->size < MAX_JPG_SIZE)) {   // Abort copy to prevent buffer overflow
-        voidstart += _zw->size;
-
-        for (int i = 0; i < size; ++i)
-            *(voidstart + i) = *(datastart + i);
-
-        _zw->size += size;
+    auto &output = *static_cast<JpegOutput *>(context);
+    auto &image = *output.image;
+    if (output.full || size <= 0) return;
+    if (static_cast<size_t>(size) > sizeof(image.data) - image.size) {
+        output.full = true;
+        return;
     }
-    else {
-        jpgFileTooLarge = true;
-    }
+    memcpy(image.data + image.size, data, size);
+    image.size += size;
 }
-
 
 ImageData* CImageBasis::writeToMemoryAsJPG(const int quality)
 {
-    ImageData* ii = new ImageData;
-
+    ImageData *image = new ImageData;
+    JpegOutput output{image, false};
     RGBImageLock();
-    stbi_write_jpg_to_func(writejpghelp, ii, width, height, channels, rgb_image, quality);
+    const int ok = stbi_write_jpg_to_func(writejpghelp, &output, width, height, channels, rgb_image, quality);
     RGBImageRelease();
-
-    if (jpgFileTooLarge) {
-        jpgFileTooLarge = false;
-        LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "writeToMemoryAsJPG: Creation aborted! JPG size > preallocated buffer: " + std::to_string(MAX_JPG_SIZE));
+    if (!ok || output.full) {
+        image->size = 0;
+        LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "Could not encode JPEG in preview buffer");
     }
-    return ii;
+    return image;
 }
 
-
-void CImageBasis::writeToMemoryAsJPG(ImageData* i, const int quality)
+void CImageBasis::writeToMemoryAsJPG(ImageData* image, const int quality)
 {
-    ImageData* ii = new ImageData;
-    
-    RGBImageLock();
-    stbi_write_jpg_to_func(writejpghelp, ii, width, height, channels, rgb_image, quality);
-    RGBImageRelease();
-
-    if (jpgFileTooLarge) {
-        jpgFileTooLarge = false;
-        LogFile.WriteToFile(ESP_LOG_ERROR, TAG, "writeToMemoryAsJPG: Creation aborted! JPG size > preallocated buffer: " + std::to_string(MAX_JPG_SIZE));
-    }
-    memCopy((uint8_t*) ii, (uint8_t*) i, sizeof(ImageData));
-    delete ii;
+    ImageData *encoded = writeToMemoryAsJPG(quality);
+    memcpy(image->data, encoded->data, encoded->size);
+    image->size = encoded->size;
+    delete encoded;
 }
 
 

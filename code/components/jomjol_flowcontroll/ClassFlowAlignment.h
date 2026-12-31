@@ -9,6 +9,7 @@
 #include "CFindTemplate.h"
 
 #include <string>
+#include <mutex>
 
 using namespace std;
 
@@ -34,6 +35,11 @@ public:
     CImageBasis *ImageBasis, *ImageTMP;
 #ifdef ALGROI_LOAD_FROM_MEM_AS_JPG
     ImageData *AlgROI;
+    esp_err_t sendPreview(httpd_req_t *req);
+private:
+    std::mutex previewLock;
+    void publishPreview(CImageBasis *image);
+public:
 #endif
 
     ClassFlowAlignment(std::vector<ClassFlow *> *lfc);

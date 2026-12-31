@@ -1,3 +1,4 @@
+#include "Performance.h"
 #include "ClassLogFile.h"
 #include "time_sntp.h"
 #include "esp_log.h"
@@ -49,6 +50,7 @@ void ClassLogFile::WriteToData(std::string _timestamp, std::string _name, std::s
     std::string zwtime;
 
     ESP_LOGD(TAG, "Datalogfile: %s", logpath.c_str());
+    perf::Timer writeTime(perf::logWrite);
     pFile = fopen(logpath.c_str(), "a+");
 
     if (pFile!=NULL) {
@@ -212,6 +214,7 @@ void ClassLogFile::WriteToFile(esp_log_level_t level, std::string tag, std::stri
     std::string fullmessage = "[" + formatedUptime + "] "  + ntpTime + "\t<" + loglevelString + ">\t" + message + "\n";
 
 
+    perf::Timer writeTime(perf::logWrite);
 #ifdef KEEP_LOGFILE_OPEN_FOR_APPENDING
     if (fileNameDateNew != fileNameDate) { // Filename changed
         // Make sure each day gets its own logfile

@@ -1,3 +1,4 @@
+#include "Performance.h"
 #include "MainFlowControl.h"
 
 #include <string>
@@ -553,6 +554,12 @@ esp_err_t handler_openmetrics(httpd_req_t *req)
 
         // data aquisition round
         response += createMetric(metricNamePrefix + "_rounds_total", "data aquisition rounds since device startup", "counter", std::to_string(countRounds));
+
+        char query[32];
+        if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+            strcmp(query, "detail=1") == 0) {
+            perf::appendMetrics(response);
+        }
 
         // the response always contains at least the metadata (HELP, TYPE) for the MetricFamily so no length check is needed
         httpd_resp_send(req, response.c_str(), response.length());
@@ -1715,6 +1722,7 @@ void task_autodoFlow(void *pvParameter)
             LogFile.RemoveOldDataLog();
         }
 
+        perf::roundTime.record(esp_timer_get_time() - fr_start);
         // Round finished -> Logfile
         LogFile.WriteToFile(ESP_LOG_INFO, TAG, "Round #" + std::to_string(countRounds) + " completed (" + std::to_string(getUpTime() - roundStartTime) + " seconds)");
 
@@ -1747,7 +1755,10 @@ void task_autodoFlow(void *pvParameter)
         {
             const TickType_t xDelay = (auto_interval - fr_delta_ms) / portTICK_PERIOD_MS;
             ESP_LOGD(TAG, "Autoflow: sleep for: %ldms", (long)xDelay);
+            const int64_t due = esp_timer_get_time() + int64_t(xDelay) * portTICK_PERIOD_MS * 1000;
             vTaskDelay(xDelay);
+            const int64_t late = esp_timer_get_time() - due;
+            perf::flowWakeLate.record(late > 0 ? late : 0);
         }
     }
 

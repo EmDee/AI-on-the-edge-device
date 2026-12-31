@@ -1,3 +1,4 @@
+#include "Performance.h"
 #include "basic_auth.h"
 #include "read_wlanini.h"
 #include <esp_tls_crypto.h>
@@ -50,6 +51,11 @@ static char *http_auth_basic(const char *username, const char *password)
 
 esp_err_t basic_auth_request_filter(httpd_req_t *req, esp_err_t original_handler(httpd_req_t *))
 {
+    perf::Timer duration(perf::requests);
+    int fds[CONFIG_LWIP_MAX_SOCKETS];
+    size_t count = CONFIG_LWIP_MAX_SOCKETS;
+    if (httpd_get_client_list(req->handle, &count, fds) == ESP_OK)
+        perf::connections(count);
     char *buf = NULL;
     size_t buf_len = 0;
     esp_err_t ret = ESP_OK;
@@ -103,5 +109,6 @@ esp_err_t basic_auth_request_filter(httpd_req_t *req, esp_err_t original_handler
         }
     }
 
+    if (ret != ESP_OK) ++perf::requestErrors;
     return ret;
 }
