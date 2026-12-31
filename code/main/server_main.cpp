@@ -1,4 +1,5 @@
 #include "Performance.h"
+#include "TransferTrial.h"
 #include "server_main.h"
 #include "server_mqtt.h"
 
@@ -229,6 +230,9 @@ esp_err_t starttime_get_handler(httpd_req_t *req)
 
 esp_err_t hello_main_handler(httpd_req_t *req)
 {
+#ifdef METER_TCP_TRIAL
+    trial::Transfer transfer(req);
+#endif
 #ifdef DEBUG_DETAIL_ON      
     LogFile.WriteHeapInfo("hello_main_handler - Start");
 #endif
@@ -342,6 +346,9 @@ esp_err_t img_tmp_handler(httpd_req_t *req)
 
 esp_err_t img_tmp_virtual_handler(httpd_req_t *req)
 {
+#ifdef METER_TCP_TRIAL
+    trial::Transfer transfer(req);
+#endif
     #ifdef DEBUG_DETAIL_ON      
         LogFile.WriteHeapInfo("img_tmp_virtual_handler - Start");  
     #endif

@@ -1,0 +1,2 @@
+# Eight 1440-byte segments instead of four.
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=11520

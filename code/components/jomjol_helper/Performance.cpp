@@ -9,6 +9,7 @@ Counter requestErrors{0}, previewBytes{0};
 static Timing timerLate, tcpipDelay;
 static Counter sockets{0}, peakSockets{0}, connected{0}, queued{0}, peakQueued{0};
 static Counter fullSamples{0}, peakSegments{0}, retries{0}, missed{0};
+static Counter rtoSamples{0}, recoverySamples{0}, maxRetries{0}, zeroWindowSamples{0};
 static std::atomic<bool> pending{false};
 static int64_t posted;
 
@@ -39,6 +40,7 @@ static void sampleTcp(void *)
     tcpipDelay.record(esp_timer_get_time() - posted);
     unsigned clients = 0, bytes = 0, segments = 0;
     bool full = false, retrying = false;
+    bool timedOut = false, fastRecovery = false, zeroWindow = false;
     for (auto *pcb = tcp_active_pcbs; pcb; pcb = pcb->next) {
         if (pcb->local_port != 80 || pcb->state != ESTABLISHED) continue;
         ++clients;
@@ -46,6 +48,10 @@ static void sampleTcp(void *)
         segments += tcp_sndqueuelen(pcb);
         full |= tcp_sndbuf(pcb) == 0;
         retrying |= pcb->nrtx > 0;
+        maximum(maxRetries, pcb->nrtx);
+        timedOut |= (pcb->flags & TF_RTO) != 0;
+        fastRecovery |= (pcb->flags & TF_INFR) != 0;
+        zeroWindow |= pcb->snd_wnd == 0;
     }
     connected = clients;
     queued = bytes;
@@ -53,6 +59,9 @@ static void sampleTcp(void *)
     maximum(peakSegments, segments);
     if (full) ++fullSamples;
     if (retrying) ++retries;
+    if (timedOut) ++rtoSamples;
+    if (fastRecovery) ++recoverySamples;
+    if (zeroWindow) ++zeroWindowSamples;
     pending = false;
 }
 
@@ -120,6 +129,10 @@ void appendMetrics(std::string &out)
     add("tcp_send_buffer_bytes_per_connection", TCP_SND_BUF);
     add("tcp_http_full_samples_total", fullSamples);
     add("tcp_http_retry_samples_total", retries);
+    add("tcp_http_rto_samples_total", rtoSamples);
+    add("tcp_http_fast_recovery_samples_total", recoverySamples);
+    add("tcp_http_zero_window_samples_total", zeroWindowSamples);
+    add("tcp_http_max_consecutive_retries", maxRetries);
     add("tcpip_skipped_samples_total", missed);
     multi_heap_info_t info;
     heap_caps_get_info(&info, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
