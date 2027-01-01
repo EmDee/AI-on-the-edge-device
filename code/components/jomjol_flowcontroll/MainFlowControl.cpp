@@ -1,4 +1,5 @@
 #include "Performance.h"
+#include "SmallResponse.h"
 #include "MainFlowControl.h"
 
 #include <string>
@@ -472,38 +473,12 @@ esp_err_t MQTTCtrlFlowStart(std::string _topic)
 
 esp_err_t handler_json(httpd_req_t *req)
 {
-#ifdef DEBUG_DETAIL_ON
-    LogFile.WriteHeapInfo("handler_json - Start");
-#endif
-
-    ESP_LOGD(TAG, "handler_JSON uri: %s", req->uri);
-
-    if (bTaskAutoFlowCreated && bFlowInitialized)
-    {
-        httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
-        httpd_resp_set_type(req, "application/json");
-
-        std::string zw = flowctrl.getJSON();
-        if (zw.length() > 0)
-        {
-            httpd_resp_send(req, zw.c_str(), zw.length());
-        }
-        else
-        {
-            httpd_resp_send(req, NULL, 0);
-        }
-    }
-    else
+    if (!bTaskAutoFlowCreated || !bFlowInitialized)
     {
         httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Flow not (yet) started: REST API /json not yet available!");
         return ESP_ERR_NOT_FOUND;
     }
-
-#ifdef DEBUG_DETAIL_ON
-    LogFile.WriteHeapInfo("handler_JSON - Done");
-#endif
-
-    return ESP_OK;
+    return meter::sendSmall(req, meter::Type::Json, flowctrl.getJSON());
 }
 
 /**
@@ -530,11 +505,9 @@ esp_err_t handler_openmetrics(httpd_req_t *req)
 
     ESP_LOGD(TAG, "handler_openmetrics uri: %s", req->uri);
 
+    esp_err_t result;
     if (bTaskAutoFlowCreated && bFlowInitialized)
     {
-        httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
-        httpd_resp_set_type(req, "text/plain"); // application/openmetrics-text is not yet supported by prometheus so we use text/plain for now
-
         const string metricNamePrefix = "ai_on_the_edge_device";
 
         // get current measurement (flow)
@@ -562,7 +535,7 @@ esp_err_t handler_openmetrics(httpd_req_t *req)
         }
 
         // the response always contains at least the metadata (HELP, TYPE) for the MetricFamily so no length check is needed
-        httpd_resp_send(req, response.c_str(), response.length());
+        result = meter::sendSmall(req, meter::Type::Plain, response);
     }
     else
     {
@@ -574,7 +547,7 @@ esp_err_t handler_openmetrics(httpd_req_t *req)
     LogFile.WriteHeapInfo("handler_openmetrics - Done");
 #endif
 
-    return ESP_OK;
+    return result;
 }
 
 esp_err_t handler_wasserzaehler(httpd_req_t *req)
@@ -1447,35 +1420,8 @@ esp_err_t handler_editflow(httpd_req_t *req)
 
 esp_err_t handler_statusflow(httpd_req_t *req)
 {
-#ifdef DEBUG_DETAIL_ON
-    LogFile.WriteHeapInfo("handler_statusflow - Start");
-#endif
-
-    const char *resp_str;
-    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
-
-    if (bTaskAutoFlowCreated)
-    {
-#ifdef DEBUG_DETAIL_ON
-        ESP_LOGD(TAG, "handler_statusflow: %s", req->uri);
-#endif
-
-        std::string zw = flowctrl.getActStatusWithTime();
-        resp_str = zw.c_str();
-
-        httpd_resp_send(req, resp_str, HTTPD_RESP_USE_STRLEN);
-    }
-    else
-    {
-        resp_str = "Flow task not yet created";
-        httpd_resp_send(req, resp_str, HTTPD_RESP_USE_STRLEN);
-    }
-
-#ifdef DEBUG_DETAIL_ON
-    LogFile.WriteHeapInfo("handler_statusflow - Done");
-#endif
-
-    return ESP_OK;
+    return meter::sendSmall(req, meter::Type::Html,
+        bTaskAutoFlowCreated ? flowctrl.getActStatusWithTime() : "Flow task not yet created");
 }
 
 esp_err_t handler_cputemp(httpd_req_t *req)
@@ -1520,21 +1466,7 @@ esp_err_t handler_rssi(httpd_req_t *req)
 
 esp_err_t handler_current_date(httpd_req_t *req)
 {
-#ifdef DEBUG_DETAIL_ON
-    LogFile.WriteHeapInfo("handler_uptime - Start");
-#endif
-
-    std::string formatedDateAndTime = getCurrentTimeString("%Y-%m-%d %H:%M:%S");
-    // std::string formatedDate = getCurrentTimeString("%Y-%m-%d");
-
-    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
-    httpd_resp_send(req, formatedDateAndTime.c_str(), formatedDateAndTime.length());
-
-#ifdef DEBUG_DETAIL_ON
-    LogFile.WriteHeapInfo("handler_uptime - End");
-#endif
-
-    return ESP_OK;
+    return meter::sendSmall(req, meter::Type::Html, getCurrentTimeString("%Y-%m-%d %H:%M:%S"));
 }
 
 esp_err_t handler_uptime(httpd_req_t *req)
