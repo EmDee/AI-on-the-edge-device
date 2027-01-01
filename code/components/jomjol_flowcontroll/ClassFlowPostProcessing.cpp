@@ -32,7 +32,24 @@ std::string ClassFlowPostProcessing::getNumbersName() {
     return ret;
 }
 
+bool ClassFlowPostProcessing::appendOverviewReadings(cJSON *readings)
+{
+    // Copy strings while postprocessing is excluded. No lock during HTTP I/O.
+    std::lock_guard<std::mutex> lock(preValueMutex);
+    for (const auto *number : NUMBERS) {
+        cJSON *item = cJSON_AddObjectToObject(readings, number->name.c_str());
+        if (!item ||
+            !cJSON_AddStringToObject(item, "value", number->ReturnValue.c_str()) ||
+            !cJSON_AddStringToObject(item, "pre", number->ReturnPreValue.c_str()) ||
+            !cJSON_AddStringToObject(item, "raw", number->ReturnRawValue.c_str()) ||
+            !cJSON_AddStringToObject(item, "error", number->ErrorMessageText.c_str()))
+            return false;
+    }
+    return true;
+}
+
 std::string ClassFlowPostProcessing::GetJSON(std::string _lineend) {
+    std::lock_guard<std::mutex> lock(preValueMutex);
     std::string json="{" + _lineend;
 
     for (int i = 0; i < NUMBERS.size(); ++i) {

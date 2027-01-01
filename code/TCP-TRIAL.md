@@ -34,3 +34,21 @@ all established port 80 sessions. They can overlap and miss short events.
 They do not measure packet loss. Maximum consecutive retries is a sampled
 high-water mark since boot. Record deltas across each transfer and check
 uptime, signal, concurrent sessions and free internal RAM.
+
+## Overview latency
+
+The authenticated GET endpoint `/overview.json` returns the four display
+fields per sequence (`value`, `pre`, `raw`, `error`), process status, device
+date, CPU temperature, signal strength, uptime and round count. It reads
+the current in-memory results without triggering a reading or preview.
+The overview page uses this endpoint once per refresh. An HTTP 404 selects
+the four legacy endpoints for the lifetime of the page.
+
+On `/overview.json`, `/json`, `/statusflow`, `/date` and `/metrics`, a
+successful response of up to 1,440 bytes including headers uses one initial
+transport write. Larger responses retain normal HTTPD framing. In the
+esp32cam-tcp build, append exactly `?tx=split` to compare the original
+HTTPD sender on the same connection. No connection-wide options change.
+
+From the repository root run `python3 code/tests/test_small_response.py`
+and `node --test code/tests/test_overview.js` for the host tests.

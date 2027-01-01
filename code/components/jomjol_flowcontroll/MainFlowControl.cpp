@@ -3,6 +3,7 @@
 #include "MainFlowControl.h"
 
 #include <string>
+#include <memory>
 #include <vector>
 #include "string.h"
 #include "esp_log.h"
@@ -470,6 +471,30 @@ esp_err_t MQTTCtrlFlowStart(std::string _topic)
     return ESP_OK;
 }
 #endif // ENABLE_MQTT
+
+static esp_err_t handler_overview(httpd_req_t *req)
+{
+    if (!bTaskAutoFlowCreated || !bFlowInitialized) {
+        httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Flow not yet initialized");
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    std::unique_ptr<cJSON, decltype(&cJSON_Delete)> root(cJSON_CreateObject(), cJSON_Delete);
+    auto *readings = root ? cJSON_AddObjectToObject(root.get(), "readings") : nullptr;
+    if (!readings || !flowctrl.appendOverviewReadings(readings) ||
+        !cJSON_AddStringToObject(root.get(), "status", flowctrl.getActStatusWithTime().c_str()) ||
+        !cJSON_AddStringToObject(root.get(), "date", getCurrentTimeString("%Y-%m-%d %H:%M:%S").c_str()) ||
+        !cJSON_AddNumberToObject(root.get(), "cpu_temperature_celsius", (int)temperatureRead()) ||
+        !cJSON_AddNumberToObject(root.get(), "rssi_dbm", get_WIFI_RSSI()) ||
+        !cJSON_AddNumberToObject(root.get(), "uptime_seconds", (long)getUpTime()) ||
+        !cJSON_AddNumberToObject(root.get(), "rounds_total", countRounds))
+        return httpd_resp_send_500(req);
+
+    std::unique_ptr<char, decltype(&cJSON_free)> body(cJSON_PrintUnformatted(root.get()), cJSON_free);
+    root.reset();
+    if (!body) return httpd_resp_send_500(req);
+    return meter::sendSmall(req, meter::Type::Json, body.get(), std::strlen(body.get()));
+}
 
 esp_err_t handler_json(httpd_req_t *req)
 {
@@ -1819,6 +1844,11 @@ void register_server_main_flow_task_uri(httpd_handle_t server)
     camuri.uri = "/json";
     camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_json);
     camuri.user_ctx = (void *)"JSON";
+    httpd_register_uri_handler(server, &camuri);
+
+    camuri.uri = "/overview.json";
+    camuri.handler = APPLY_BASIC_AUTH_FILTER(handler_overview);
+    camuri.user_ctx = (void *)"overview";
     httpd_register_uri_handler(server, &camuri);
 
     camuri.uri = "/heap";

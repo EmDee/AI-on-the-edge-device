@@ -10,6 +10,7 @@
 
 #include <string>
 #include <mutex>
+#include "cJSON.h"
 
 class ClassFlowPostProcessing :
     public ClassFlow
@@ -68,6 +69,7 @@ public:
     bool SetPreValue(double zw, string _numbers, bool _extern = false);
 
     std::string GetJSON(std::string _lineend = "\n");
+    bool appendOverviewReadings(cJSON *readings);
     std::string getNumbersName();
 
     void UpdateNachkommaDecimalShift();

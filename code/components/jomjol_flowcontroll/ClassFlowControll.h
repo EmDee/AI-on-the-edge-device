@@ -58,6 +58,7 @@ public:
 	string GetPrevalue(std::string _number = "");	
 	bool ReadParameter(FILE* pfile, string& aktparamgraph);	
 	string getJSON();
+	bool appendOverviewReadings(cJSON *readings);
 	const std::vector<NumberPost*> &getNumbers();
 	string getNumbersName();
 

@@ -96,14 +96,15 @@ async function get(path, timeout, binary = false) {
     const timer = setTimeout(() => controller.abort(), timeout);
     try {
         const response = await fetch(path, {cache: 'no-store', signal: controller.signal});
-        if (!response.ok) throw new Error('HTTP ' + response.status);
+        if (!response.ok) throw Object.assign(new Error('HTTP ' + response.status), {status: response.status});
         return binary ? await response.blob() : await response.text();
     } finally { clearTimeout(timer); }
 }
 
-function readings(text) {
-    const entries = Object.entries(JSON.parse(text));
-    if (!entries.length) throw new Error('No sequences');
+function readings(data) {
+    const entries = Object.entries(data);
+    if (!entries.length || entries.some(([, item]) => !item || typeof item !== 'object'))
+        throw new Error('No sequences');
     for (const [id, key] of Object.entries({value:'value', prevalue:'pre', raw:'raw', error:'error'})) {
         const field = byId(id);
         field.replaceChildren();
@@ -123,12 +124,16 @@ function readings(text) {
     byId('timestamp').textContent = 'Readings retrieved at ' + clock();
 }
 
-function systemInfo(text) {
+function parseMetrics(text) {
     const data = {};
     for (const line of text.split('\n')) {
         const match = /^ai_on_the_edge_device_(\w+)\s+([-\d.]+)/.exec(line);
         if (match) data[match[1]] = Number(match[2]);
     }
+    return data;
+}
+
+function systemInfo(data) {
     const seconds = data.uptime_seconds;
     if (![seconds, data.cpu_temperature_celsius, data.rssi_dbm, data.rounds_total].every(Number.isFinite))
         throw new Error('Incomplete metrics');
@@ -163,28 +168,56 @@ async function preview() {
     }
 }
 
-async function refresh() {
-    if (busy) return;
-    setBusy(true);
+async function legacyRefresh() {
     const failures = [];
-    byId('notice').textContent = '';
-    // One request at a time. Show readings before waiting for device metadata.
     for (const [path, name, render] of [
-        ['/json', 'readings', readings],
+        ['/json', 'readings', text => readings(JSON.parse(text))],
         ['/statusflow', 'process state', text => byId('statusflow').textContent = text],
-        ['/metrics', 'system info', systemInfo],
+        ['/metrics', 'system info', text => systemInfo(parseMetrics(text))],
         ['/date', 'device time', text => byId('sntp_date').textContent = text]
     ]) {
         try { render(await get(path, 12000)); }
-        catch (_) {
-            failures.push(name);
-            byId('notice').textContent = 'Could not refresh ' + failures.join(', ') +
-                '. Previously displayed values may be stale.';
-        }
+        catch (_) { failures.push(name); }
     }
-    setBusy(false);
-    nextRefresh = Date.now() + interval;
-    if (!failures.length && byId('autoPreview').checked && !document.hidden) await preview();
+    if (failures.length) throw new Error(failures.join(', '));
+}
+
+let legacy = false;
+async function loadOverview() {
+    if (legacy) return legacyRefresh();
+    let data;
+    try {
+        data = JSON.parse(await get('/overview.json', 12000));
+    } catch (error) {
+        // A missing endpoint indicates older firmware. Avoid four more requests
+        // on a transient network failure, authentication failure or timeout.
+        if (error.status !== 404) throw error;
+        legacy = true;
+        return legacyRefresh();
+    }
+    if (typeof data.status !== 'string' || typeof data.date !== 'string')
+        throw new Error('Incomplete overview');
+    systemInfo(data);
+    byId('statusflow').textContent = data.status;
+    byId('sntp_date').textContent = data.date;
+    readings(data.readings);
+}
+
+async function refresh() {
+    if (busy) return;
+    setBusy(true);
+    byId('notice').textContent = '';
+    try {
+        await loadOverview();
+    } catch (error) {
+        byId('notice').textContent = 'Could not refresh ' + (legacy ? error.message : 'overview') +
+            '. Previously displayed values may be stale.';
+        return;
+    } finally {
+        setBusy(false);
+        nextRefresh = Date.now() + interval;
+    }
+    if (byId('autoPreview').checked && !document.hidden) await preview();
 }
 
 function refreshIfDue() {
