@@ -933,10 +933,10 @@ string ClassFlowControll::getNumbersName()
     return "";
 }
 
-bool ClassFlowControll::appendOverviewReadings(cJSON *readings)
+bool ClassFlowControll::appendOverviewReadings(cJSON *readings, bool previousOnly)
 {
     // A configured flow without postprocessing still has system information.
-    return !flowpostprocessing || flowpostprocessing->appendOverviewReadings(readings);
+    return !flowpostprocessing || flowpostprocessing->appendOverviewReadings(readings, previousOnly);
 }
 
 string ClassFlowControll::getJSON()

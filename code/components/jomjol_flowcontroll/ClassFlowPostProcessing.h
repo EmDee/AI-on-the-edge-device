@@ -69,7 +69,7 @@ public:
     bool SetPreValue(double zw, string _numbers, bool _extern = false);
 
     std::string GetJSON(std::string _lineend = "\n");
-    bool appendOverviewReadings(cJSON *readings);
+    bool appendOverviewReadings(cJSON *readings, bool previousOnly);
     std::string getNumbersName();
 
     void UpdateNachkommaDecimalShift();

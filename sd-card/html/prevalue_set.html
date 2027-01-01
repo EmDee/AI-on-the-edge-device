@@ -3,6 +3,7 @@
 <head>
     <title>Set PreValue</title>
     <meta charset="UTF-8" />
+    <link rel="icon" href="data:,">
 
     <style>
     h1 {font-size: 2em;}
@@ -64,23 +65,12 @@
 <body style="font-family: arial; padding: 0px 10px;">
     <h2>Set "Previous Value"</h2>
     <details id="desc_details">
-        <summary><b>CLICK HERE</b> for usage description. More infos in documentation: 
-            <a href=https://jomjol.github.io/AI-on-the-edge-device-docs/FAQs/#pre-value target=_blank>"Previous Value"</a>
-        </summary>
-        <p>
-            Set the "previous value" for consistency checks and substitution for NaN
-        </p>
-        <p>
-            Previous value is a bit missleading, because normally it is the last valid value but not always the value of the previous round. 
-            The result of the the new round, as long it's a vaild result, will be promoted to the new "previous value". If the result is not usable the 
-            "previous value" will not be updated.
-            If activated in configuration, the "previous value" will be used in the following round to check negtive rates, high rates
-            (MaxRateValue / MaxRateType) and for the option "Check Digit Increase Consistency" (configuration paramter, only for dig-class11 models). 
-        </p>
-        <p>
-            The field to enter new "previous value" is prefilled with actual "raw value" because it's the most likely use case. Nevertheless every other
-            positive value can be set as new "previous value".
-        </p>
+        <summary>How the previous value is used</summary>
+        <p>The meter uses its last accepted reading for consistency checks and to replace
+           unreadable digits. Rejected readings leave that value unchanged.</p>
+        <p>The suggested value comes from raw recognition. Check it against the meter before
+           saving. <a href="https://jomjol.github.io/AI-on-the-edge-device-docs/FAQs/#pre-value"
+           target="_blank" rel="noopener">Documentation</a></p>
     </details>
     <hr />
 
@@ -91,10 +81,11 @@
         </colgroup>
         <tr>
             <td style="height: 40px;">
-                <class id="Numbers_text" style="color:black;">Number sequence:</class>
+                <label for="Numbers_value1">Number sequence</label>
             </td>
             <td>
-                <select id="Numbers_value1" onchange="numberChanged()"></select>
+                <select id="Numbers_value1" disabled></select>
+                <button id="refresh" type="button">Refresh</button>
             </td>
         </tr>
     </table>
@@ -107,147 +98,117 @@
             <col span="1" style="width: 65%;">
         </colgroup>
         <tr>
-            <td>Current "previous value":</td>
+            <td>Current "previous value"</td>
             <td>
                 <div style="padding-left:5px" id="prevalue"></div>
             </td>
         </tr>
         <tr>
-            <td style="vertical-align: text-top; padding-top: 12px;">Enter new "previous value":</td>
+            <td style="vertical-align: text-top; padding-top: 12px;"><label for="myInput">Enter new "previous value"</label></td>
             <td>
-                <input required type="number" id="myInput" name="myInput" min="0" oninput="(!validity.rangeUnderflow||(value=0));">
-                <button class="button" type="button" onclick="setprevalue()">Update Value</button>
-                <p style="padding-left: 5px;">NOTE: The current "raw value" is prefilled as 
-                    <br>the suggested new "previous value"</p>
+                <input disabled required step="any" type="number" id="myInput" name="myInput" min="0">
+                <button class="button" type="button" id="update" disabled>Update Value</button>
+                <p>Check the suggested raw reading against the meter before saving.</p>
             </td>
         </tr>	
         <tr>
-            <td id="result_text">"Previous value" updated to:</td>
+            <td id="result_text">Saved "previous value"</td>
             <td>
                 <div id="result" style="padding-left:5px;"></div>
             </td>
         </tr>	 
     </table>
 
+    <p id="notice" role="status"></p>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const select = byId('Numbers_value1');
+const input = byId('myInput');
+const notice = byId('notice');
+let readings;
+let busy = false;
+
+function setBusy(state) {
+    busy = state;
+    select.disabled = input.disabled = byId('update').disabled = state || !readings;
+    byId('refresh').disabled = state;
+}
+
+async function request(path) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    try {
+        const response = await fetch(path, {cache: 'no-store', signal: controller.signal});
+        if (!response.ok) throw Object.assign(new Error('HTTP ' + response.status), {status: response.status});
+        return await response.text();
+    } finally { clearTimeout(timeout); }
+}
+
+function showSequence() {
+    const item = readings[select.value];
+    byId('prevalue').textContent = item.pre || '—';
+    byId('result').textContent = '';
+    input.value = /^\d+(?:[.,]\d+)?$/.test(item.raw) ? item.raw.replace(',', '.') : '';
+    notice.textContent = input.value ? '' : 'No numeric raw reading available. Enter the value from the meter.';
+}
+
+async function load() {
+    if (busy) return;
+    const previous = select.value;
+    setBusy(true);
+    notice.textContent = 'Loading readings…';
+    try {
+        let data;
+        try {
+            data = JSON.parse(await request('/overview.json?view=prevalue')).readings;
+        } catch (error) {
+            if (error.status !== 404) throw error;
+            data = JSON.parse(await request('/json'));
+        }
+        const entries = Object.entries(data);
+        if (!entries.length || entries.some(([name, v]) =>
+            !name || typeof v?.pre !== 'string' || typeof v.raw !== 'string')) throw new Error();
+        readings = data;
+        select.replaceChildren(...entries.map(([name]) => new Option(name, name)));
+        if (entries.some(([name]) => name === previous)) select.value = previous;
+        showSequence();
+    } catch (_) {
+        readings = null;
+        notice.textContent = 'Could not load readings. Refresh before updating the value.';
+    } finally { setBusy(false); }
+}
+
+async function update() {
+    if (busy || !readings || !input.reportValidity()) return;
+    const name = select.value;
+    const value = input.value;
+    // The device parses a 20-byte value and a 50-byte sequence name.
+    if (!/^\d+(?:\.\d+)?$/.test(value) || value.length > 19 ||
+        !name || name.length > 49 || encodeURIComponent(name) !== name) {
+        notice.textContent = 'Check the decimal value and sequence name.';
+        return;
+    }
+    setBusy(true);
+    byId('result').textContent = '';
+    notice.textContent = 'Saving…';
+    try {
+        const submitted = Number(value) === 0 ? '0' : value;
+        const result = (await request('/setPreValue?value=' + submitted + '&numbers=' + name)).trim();
+        if (!/^\d+(?:[.,]\d+)?$/.test(result)) throw new Error();
+        readings[name].pre = result;
+        byId('result').textContent = byId('prevalue').textContent = result;
+        notice.textContent = 'Previous value saved.';
+    } catch (_) {
+        readings = null;
+        notice.textContent = 'Update unconfirmed. Refresh and check the stored value before trying again.';
+    } finally { setBusy(false); }
+}
+
+select.onchange = showSequence;
+byId('refresh').onclick = load;
+byId('update').onclick = update;
+load();
+</script>
 </body>
 </html>
-
-<link href="firework.css?v=$COMMIT_HASH" rel="stylesheet">
-<script type="text/javascript" src="jquery-3.6.0.min.js?v=$COMMIT_HASH"></script>  
-<script type="text/javascript" src="firework.js?v=$COMMIT_HASH"></script>
-
-<script type="text/javascript" src="common.js?v=$COMMIT_HASH"></script> 
-<script type="text/javascript" src="readconfigcommon.js?v=$COMMIT_HASH"></script>  
-<script type="text/javascript" src="readconfigparam.js?v=$COMMIT_HASH"></script>  
-
-<script type="text/javascript">
- 	var domainname = getDomainname(); 
-  var	NUMBERS;
-
-function setprevalue() {
-	var inputVal = document.getElementById("myInput").value;
-	var sel = document.getElementById("Numbers_value1");
-	var _number = sel.options[sel.selectedIndex].text;  
-	inputVal = inputVal.replace(",", ".");
-  	var xhttp = new XMLHttpRequest();
-    try {
-          url = domainname + "/setPreValue?value=" + inputVal + "&numbers=" + _number;     
-          xhttp.open("GET", url, false);
-          xhttp.send();
-          response = xhttp.responseText;
-          document.getElementById("result").innerHTML=response;
-          firework.launch('New \"previous value\" set', 'success', 5000);
-     }
-    catch (error)
-    {
-      firework.launch('Failed to get data from device!', 'danger', 30000);
-    }
-}
-
-function loadPrevalue(_domainname) {
-  // Get current Pre Value
-  var sel = document.getElementById("Numbers_value1");
-  var _number = sel.options[sel.selectedIndex].text;
-
-  var xhttp = new XMLHttpRequest();
-  try {
-      url = _domainname + '/setPreValue?numbers=' + _number;
-      xhttp.open("GET", url, false);
-      xhttp.send();
-      response = xhttp.responseText;
-      document.getElementById("prevalue").innerHTML=response;
-  }
-  catch (error)
-  {
-    firework.launch('Failed to get data from device!', 'danger', 30000);
-  }
-
-  // Get current RAW Value
-  var sel = document.getElementById("Numbers_value1");
-  var _number = sel.options[sel.selectedIndex].text;
-
-  var xhttp = new XMLHttpRequest();
-  try {
-    url = _domainname + '/value?all=true&type=raw';
-    xhttp.open("GET", url, false);
-    xhttp.send();
-    response = xhttp.responseText;
-
-    lines = response.split(/\r?\n/);
-
-    lines.forEach(function(line) {
-      arr = line.split("\t");
-      if (_number == arr[0]) {
-        document.getElementById("myInput").value = Number(arr[1]);
-        return;
-      }
-    });
-  }
-  catch (error)
-  {
-    firework.launch('Failed to get data from device!', 'danger', 30000);
-  }
-}
-
-
-function numberChanged(){
-  loadPrevalue(domainname);
-}
-
-function UpdateNUMBERS(_sel){
-    zw = getNUMBERInfo();
-
-    index = 0;
-
-    var _index = document.getElementById("Numbers_value1");
-    while (_index.length){
-        _index.remove(0);
-    }
-
-    for (var i = 0; i < zw.length; ++i){
-        var option = document.createElement("option");
-        option.text = zw[i]["name"];
-        option.value = i;
-        _index.add(option); 
-
-        if (typeof _sel !== 'undefined') {
-            if (zw[i]["name"] == _sel)
-                index = i
-        }
-    }
-    _index.selectedIndex = index;
-
-    loadPrevalue(domainname);
-}
-
-
-function init(){
-  domainname = getDomainname();
-  loadConfig(domainname); 
-  ParseConfig();
-  UpdateNUMBERS();
-  loadPrevalue(domainname);
-}
-
-init();
-</script>

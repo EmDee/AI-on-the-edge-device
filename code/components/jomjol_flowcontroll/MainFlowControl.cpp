@@ -481,13 +481,17 @@ static esp_err_t handler_overview(httpd_req_t *req)
 
     std::unique_ptr<cJSON, decltype(&cJSON_Delete)> root(cJSON_CreateObject(), cJSON_Delete);
     auto *readings = root ? cJSON_AddObjectToObject(root.get(), "readings") : nullptr;
-    if (!readings || !flowctrl.appendOverviewReadings(readings) ||
+    const char *query = std::strchr(req->uri, '?');
+    const bool previousOnly = query && !std::strcmp(query, "?view=prevalue");
+    if (!readings || !flowctrl.appendOverviewReadings(readings, previousOnly))
+        return httpd_resp_send_500(req);
+    if (!previousOnly && (
         !cJSON_AddStringToObject(root.get(), "status", flowctrl.getActStatusWithTime().c_str()) ||
         !cJSON_AddStringToObject(root.get(), "date", getCurrentTimeString("%Y-%m-%d %H:%M:%S").c_str()) ||
         !cJSON_AddNumberToObject(root.get(), "cpu_temperature_celsius", (int)temperatureRead()) ||
         !cJSON_AddNumberToObject(root.get(), "rssi_dbm", get_WIFI_RSSI()) ||
         !cJSON_AddNumberToObject(root.get(), "uptime_seconds", (long)getUpTime()) ||
-        !cJSON_AddNumberToObject(root.get(), "rounds_total", countRounds))
+        !cJSON_AddNumberToObject(root.get(), "rounds_total", countRounds)))
         return httpd_resp_send_500(req);
 
     std::unique_ptr<char, decltype(&cJSON_free)> body(cJSON_PrintUnformatted(root.get()), cJSON_free);

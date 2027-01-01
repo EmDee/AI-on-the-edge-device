@@ -32,18 +32,23 @@ std::string ClassFlowPostProcessing::getNumbersName() {
     return ret;
 }
 
-bool ClassFlowPostProcessing::appendOverviewReadings(cJSON *readings)
+bool ClassFlowPostProcessing::appendOverviewReadings(cJSON *readings, bool previousOnly)
 {
     // Copy strings while postprocessing is excluded. No lock during HTTP I/O.
     std::lock_guard<std::mutex> lock(preValueMutex);
     for (const auto *number : NUMBERS) {
         cJSON *item = cJSON_AddObjectToObject(readings, number->name.c_str());
-        if (!item ||
-            !cJSON_AddStringToObject(item, "value", number->ReturnValue.c_str()) ||
-            !cJSON_AddStringToObject(item, "pre", number->ReturnPreValue.c_str()) ||
-            !cJSON_AddStringToObject(item, "raw", number->ReturnRawValue.c_str()) ||
-            !cJSON_AddStringToObject(item, "error", number->ErrorMessageText.c_str()))
+        if (!item || !cJSON_AddStringToObject(item, "raw", number->ReturnRawValue.c_str()))
             return false;
+        if (previousOnly) {
+            // Match GetPreValue(), including its configured decimal precision.
+            const auto previous = RundeOutput(number->PreValue, number->Nachkomma);
+            if (!cJSON_AddStringToObject(item, "pre", previous.c_str())) return false;
+        } else if (!cJSON_AddStringToObject(item, "value", number->ReturnValue.c_str()) ||
+                   !cJSON_AddStringToObject(item, "pre", number->ReturnPreValue.c_str()) ||
+                   !cJSON_AddStringToObject(item, "error", number->ErrorMessageText.c_str())) {
+            return false;
+        }
     }
     return true;
 }

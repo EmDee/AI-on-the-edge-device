@@ -52,3 +52,23 @@ HTTPD sender on the same connection. No connection-wide options change.
 
 From the repository root run `python3 code/tests/test_small_response.py`
 and `node --test code/tests/test_overview.js` for the host tests.
+
+## Fast pages
+
+Run `python3 tools/bundle-overview.py html` on a fresh directory of staged
+HTML assets before replacing the commit hash and gzipping files. The CI
+workflow does this for the packaged UI. The source index works without
+the bundler and loads separate assets. The packaged index embeds the
+overview iframe, menu styles and shared script. Files up to 12 KiB use
+a fixed length response when scratch memory is available.
+
+The overview requests `/img_tmp/alg_roi.jpg?size=small`. The last annotated
+frame has an optional scaled thumbnail in unused JPEG buffer space. If no
+thumbnail fits, the handler serves the original image. Full resolution
+continues to use `/img_tmp/alg_roi.jpg` without a query.
+
+The previous-value editor uses `GET /overview.json?view=prevalue` for raw
+and current previous values in all sequences. The previous value is rounded
+exactly as in the read-only single-sequence API. Only the update button
+submits a value. Run `node --test code/tests/test_prevalue.js` with fake
+inputs to exercise updates without contacting a meter.
