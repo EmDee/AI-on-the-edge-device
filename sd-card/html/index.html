@@ -1,8 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" xml:lang="en">
 <head>
-    <link rel="icon" href="favicon.ico?v=$COMMIT_HASH" type="image/x-icon">
-    <link rel="apple-touch-icon" href="watermeter.svg?v=$COMMIT_HASH" />
+    <link id="meterIcon" rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23136960'/%3E%3Cpath d='M12 38a20 20 0 1 1 40 0M32 38l12-16' fill='none' stroke='white' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='38' r='5' fill='white'/%3E%3C/svg%3E" type="image/svg+xml">
     <title>AI on the edge</title>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -13,6 +12,17 @@
 
 
     <script>
+        // Replaced at packaging time. Source checkouts can still load overview.html.
+        const embeddedOverview = null;
+        function showPage(page) {
+            const frame = document.getElementById('maincontent');
+            if (embeddedOverview && /^overview[.]html([?]|$)/.test(page)) {
+                frame.srcdoc = embeddedOverview;
+            } else {
+                frame.src = page;
+                frame.removeAttribute('srcdoc');
+            }
+        }
         var streamPopup;
         var streamFlashlight = false;
         var streamWindowFeatures =
@@ -34,7 +44,7 @@
         async function asyncPageLoad(page ) {
             console.log("  loading " + page + " ...");
             document.cookie = "page="+page + "; path=/";
-            document.getElementById('maincontent').src = page;
+            showPage(page);
 
             [].forEach.call(document.querySelectorAll('.submenu'), function (el) {
                 el.style.visibility = 'hidden';
@@ -65,30 +75,6 @@
         return "";
         }        
     </script>
-    <style>
-        /* Add these styles to your existing CSS file or in a <style> tag in the head */
-        .footer {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 20px;
-            background-color: #d8d8d8;
-            margin-top: 20px;
-        }
-        .footer-section {
-            display: flex;
-            align-items: center;
-        }
-        .footer-section img {
-            width: 24px;
-            height: 24px;
-            margin-left: 10px;
-        }
-        .donation-cards img {
-            height: 20px;
-            margin-right: 5px;
-        }
-    </style>
 </head>
 
 <body>
@@ -96,7 +82,7 @@
 
 <table style="border: none; width:100%">
     <tr>
-        <td style="padding-right: 10px;"><img style="width:64px; height:64px" src="favicon.ico?v=$COMMIT_HASH"></td>
+        <td style="padding-right: 10px;"><img id="meterLogo" alt="" width="64" height="64"></td>
         <td><h1 id="id_title"> Digitizer - AI on the edge</h1>
             <h2>An ESP32 all inclusive neural network recognition system for meter Digitization</h2>
         </td>
@@ -167,28 +153,6 @@
 
 <span id="Version" style="font-size: 10px; margin-top: -5px;padding-left: 10px;">Loading version...</span>
 
-<!-- # Disabled footer, since it wastes a lot of space and the images are broken
-<div class="footer">
-    <div class="footer-section">
-       <span>Support & Contact Us</span>
-       <a href="https://github.com/jomjol/AI-on-the-edge-device" target="_blank" title="GitHub">
-          <img src="https://github.com/jomjol/AI-on-the-edge-device/images/github-logo.png" alt="GitHub">
-       </a>
-          <img src="https://github.com/jomjol/AI-on-the-edge-device/images/gmail-logo.png" alt="Email">
-       </a>
-       <a href="https://github.com/jomjol/AI-on-the-edge-device/discussions" target="_blank" title="GitHub">
-          <img src="https://github.com/jomjol/AI-on-the-edge-device/images/discussion-logo" alt="GitHub">
-       </a>
-	
-    </div>
-    <div class="footer-section">
-       <span>Donations</span>
-       <a href="https://www.paypal.com/donate?hosted_button_id=8TRSVYNYKDSWL" target="_blank" title="Donate via PayPal">
-          <img src="https://github.com/jomjol/AI-on-the-edge-device/images/paypal.png" alt="PayPal" style="width: 60px; height: auto;">
-       </a>
-    </div>
- </div> -->
-
 <script type="text/javascript">
     // Keep menu notifications independent of the full jQuery bundle.
     const firework = {
@@ -208,8 +172,8 @@
         page = "overview.html?v=$COMMIT_HASH";
         document.cookie = "page=" + page + "; path=/";
     }
-    const frame = document.getElementById('maincontent');
-    frame.src = page;
+    document.getElementById('meterLogo').src = document.getElementById('meterIcon').href;
+    showPage(page);
 
     async function menuInfo() {
         try {
@@ -239,16 +203,6 @@
 		xhttp.onreadystatechange = function() {
 			if (this.readyState == 4 && this.status == 200) {
                 firework.launch(xhttp.responseText, 'success', 5000);
-			    /*if (xhttp.responseText.substring(0,3) == "001") {
-					firework.launch('Flow start triggered', 'success', 5000);
-                    window.location.reload();
-				}
-				else if (xhttp.responseText.substring(0,3) == "002") {
-					firework.launch('Flow start scheduled. Start after round is completed', 'success', 5000);
-				}
-				else if (xhttp.responseText.substring(0,3) == "099") {
-					firework.launch('Flow start triggered, but start not possible (no flow task available)', 'danger', 5000);
-                }*/
 			}
 		}
 		xhttp.open("GET", url, true);

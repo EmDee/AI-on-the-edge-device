@@ -80,6 +80,41 @@ static void writejpghelp(void *context, void *data, int size)
     image.size += size;
 }
 
+// Only called on the annotated display image, before its RGB scratch buffer
+// is released. Downsample into separate PSRAM, never into the inference image.
+bool CImageBasis::writeThumbnail(ImageData &output)
+{
+    output.size = 0;
+    if (!rgb_image || width < 2 || height < 2 || channels != 3 ||
+        width > 2048 || height > 2048) return false;
+    int scale = 2;
+    while ((width + scale - 1) / scale > 320 || (height + scale - 1) / scale > 320)
+        scale *= 2;
+    const int w = (width + scale - 1) / scale;
+    const int h = (height + scale - 1) / scale;
+    auto *pixels = static_cast<uint8_t *>(heap_caps_malloc(w * h * 3, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!pixels) return false;
+    uint8_t *dst = pixels;
+    for (int y = 0; y < height; y += scale) {
+        for (int x = 0; x < width; x += scale) {
+            unsigned sum[3] = {};
+            unsigned count = 0;
+            for (int row = y; row < height && row < y + scale; ++row) {
+                const uint8_t *src = rgb_image + 3 * (row * width + x);
+                for (int col = x; col < width && col < x + scale; ++col) {
+                    for (int c = 0; c < 3; ++c) sum[c] += *src++;
+                    ++count;
+                }
+            }
+            for (unsigned value : sum) *dst++ = (value + count / 2) / count;
+        }
+    }
+    JpegOutput jpeg{&output, false};
+    const int ok = stbi_write_jpg_to_func(writejpghelp, &jpeg, w, h, 3, pixels, 65);
+    heap_caps_free(pixels);
+    return ok && !jpeg.full && output.size > 0;
+}
+
 ImageData* CImageBasis::writeToMemoryAsJPG(const int quality)
 {
     ImageData *image = new ImageData;

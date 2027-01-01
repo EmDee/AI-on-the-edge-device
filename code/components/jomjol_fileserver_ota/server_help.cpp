@@ -11,6 +11,7 @@
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_http_server.h"
+#include "esp_heap_caps.h"
 
 #include "miniz.h"
 
@@ -63,10 +64,10 @@ esp_err_t send_file(httpd_req_t *req, std::string filename, bool webAsset)
         return ESP_FAIL;
     }
 
-#ifdef METER_TCP_TRIAL
     // Use the on-wire size, including precompressed assets. The other
     // send_file callers serve camera output and must not inherit the cap.
     const bool knownSize = webAsset && (_gz_file_exists || stat(filename.c_str(), &file_stat) == 0);
+#ifdef METER_TCP_TRIAL
     trial::Transfer transfer(req, knownSize && file_stat.st_size >= trial::largeAssetBytes);
 #endif
     ESP_LOGD(TAG, "Sending file: %s ...", filename.c_str());
@@ -111,6 +112,31 @@ esp_err_t send_file(httpd_req_t *req, std::string filename, bool webAsset)
     /* Retrieve the pointer to scratch buffer for temporary storage */
     char *chunk = scratch;
     size_t chunksize;
+
+    // Avoid chunk headers and the final empty chunk for small static assets.
+    // Release the SD file before a potentially slow send. Never retry a
+    // partially sent response through a second transport path.
+    if (knownSize && file_stat.st_size > 0 && file_stat.st_size <= 12 * 1024) {
+        const size_t size = file_stat.st_size;
+        char *data = size <= sizeof(scratch) ? scratch :
+            static_cast<char *>(heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (data) {
+            {
+                perf::Timer readTime(perf::sdRead);
+                chunksize = fread(data, 1, size, fd);
+            }
+            fclose(fd);
+            if (chunksize != size) {
+                if (data != scratch) heap_caps_free(data);
+                return httpd_resp_send_500(req);
+            }
+            const auto start = esp_timer_get_time();
+            const auto result = httpd_resp_send(req, data, size);
+            perf::fileSend.record(esp_timer_get_time() - start);
+            if (data != scratch) heap_caps_free(data);
+            return result;
+        }
+    }
 
     do
     {

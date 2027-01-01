@@ -59,6 +59,7 @@ img[hidden] { display: none }
     <h2>Camera preview</h2>
     <div class="actions">
         <button id="preview">Load preview</button>
+        <button id="fullPreview">Full resolution</button>
         <label><input type="checkbox" id="autoPreview"> Load after readings</label>
     </div>
     <p id="previewState" role="status">Load the most recent image when needed.</p>
@@ -88,7 +89,7 @@ for (const id of ['auto', 'autoPreview']) {
 
 function setBusy(state) {
     busy = state;
-    byId('refresh').disabled = byId('preview').disabled = state;
+    byId('refresh').disabled = byId('preview').disabled = byId('fullPreview').disabled = state;
 }
 
 async function get(path, timeout, binary = false) {
@@ -144,7 +145,7 @@ function systemInfo(data) {
     byId('round').textContent = data.rounds_total;
 }
 
-async function preview() {
+async function preview(full = false) {
     if (busy) return;
     setBusy(true);
     const state = byId('previewState');
@@ -153,12 +154,12 @@ async function preview() {
     img.hidden = true;
     let url;
     try {
-        const blob = await get('/img_tmp/alg_roi.jpg', 45000, true);
+        const blob = await get('/img_tmp/alg_roi.jpg' + (full ? '' : '?size=small'), 45000, true);
         url = URL.createObjectURL(blob);
         img.src = url;
         await img.decode();
         img.hidden = false;
-        state.textContent = 'Image retrieved at ' + clock();
+        state.textContent = img.naturalWidth + ' × ' + img.naturalHeight + ' · retrieved at ' + clock();
         byId('preview').textContent = 'Reload preview';
     } catch (_) {
         state.textContent = 'Preview unavailable. Use the button to retry.';
@@ -224,7 +225,8 @@ function refreshIfDue() {
     if (byId('auto').checked && !document.hidden && Date.now() >= nextRefresh) refresh();
 }
 byId('refresh').onclick = refresh;
-byId('preview').onclick = preview;
+byId('preview').onclick = () => preview();
+byId('fullPreview').onclick = () => preview(true);
 document.addEventListener('visibilitychange', refreshIfDue);
 setInterval(refreshIfDue, 5000);
 refresh();

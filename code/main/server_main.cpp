@@ -1,4 +1,5 @@
 #include "Performance.h"
+#include "SmallResponse.h"
 #include "TransferTrial.h"
 #include "server_main.h"
 #include "server_mqtt.h"
@@ -69,8 +70,7 @@ esp_err_t info_get_handler(httpd_req_t *req)
 #endif
         const std::string info = std::string(wlan_config.hostname) + "\n" +
             getFwVersion() + "\n" + getHTMLversion() + "\n" + (discovery ? "true" : "false");
-        httpd_resp_set_type(req, "text/plain");
-        return httpd_resp_sendstr(req, info.c_str());
+        return meter::sendSmall(req, meter::Type::Plain, info);
     }
     if (_task.compare("GitBranch") == 0)
     {

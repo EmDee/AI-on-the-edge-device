@@ -171,30 +171,46 @@ string ClassFlowAlignment::getHTMLSingleStep(string host)
 }
 
 #ifdef ALGROI_LOAD_FROM_MEM_AS_JPG
-void ClassFlowAlignment::publishPreview(CImageBasis *image)
+void ClassFlowAlignment::publishPreview(CImageBasis *image, bool annotated)
 {
     // Only the annotated display JPEG is compressed. Recognition uses RGB pixels.
     ImageData *encoded = image->writeToMemoryAsJPG(65);
     if (encoded && encoded->size > 0 && encoded->size <= sizeof(AlgROI->data)) {
-        std::lock_guard<std::mutex> guard(previewLock);
-        memcpy(AlgROI->data, encoded->data, encoded->size);
-        AlgROI->size = encoded->size;
-        perf::previewBytes = encoded->size;
+        {
+            std::lock_guard<std::mutex> guard(previewLock);
+            memcpy(AlgROI->data, encoded->data, encoded->size);
+            AlgROI->size = encoded->size;
+            thumbnailSize = 0;
+            perf::previewBytes = encoded->size;
+        }
+        // Only the flow task publishes images. Reuse its temporary JPEG
+        // buffer and store the optional thumbnail after the full JPEG.
+        if (annotated && image->writeThumbnail(*encoded)) {
+            std::lock_guard<std::mutex> guard(previewLock);
+            if (encoded->size <= sizeof(AlgROI->data) - AlgROI->size) {
+                memcpy(AlgROI->data + AlgROI->size, encoded->data, encoded->size);
+                thumbnailSize = encoded->size;
+            }
+        }
     }
     delete encoded;
 }
 
 esp_err_t ClassFlowAlignment::sendPreview(httpd_req_t *req)
 {
+    const char *query = strchr(req->uri, '?');
+    const bool small = query && !strcmp(query, "?size=small");
     // A transfer can span multiple rounds. Never hold the lock during socket I/O.
     size_t size = 0;
     uint8_t *copy = nullptr;
     {
         std::lock_guard<std::mutex> guard(previewLock);
         if (AlgROI && AlgROI->size && AlgROI->size <= sizeof(AlgROI->data)) {
-            size = AlgROI->size;
+            const bool thumbnail = small && thumbnailSize && thumbnailSize <= sizeof(AlgROI->data) - AlgROI->size;
+            size = thumbnail ? thumbnailSize : AlgROI->size;
+            const size_t offset = thumbnail ? AlgROI->size : 0;
             copy = static_cast<uint8_t *>(heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-            if (copy) memcpy(copy, AlgROI->data, size);
+            if (copy) memcpy(copy, AlgROI->data + offset, size);
         }
     }
     if (!copy) {
@@ -290,7 +306,7 @@ bool ClassFlowAlignment::doFlow(string time)
 
         flowctrl.DigitDrawROI(ImageTMP);
         flowctrl.AnalogDrawROI(ImageTMP);
-        publishPreview(ImageTMP);
+        publishPreview(ImageTMP, true);
     }
 #endif
 

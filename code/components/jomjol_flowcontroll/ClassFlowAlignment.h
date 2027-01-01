@@ -38,7 +38,8 @@ public:
     esp_err_t sendPreview(httpd_req_t *req);
 private:
     std::mutex previewLock;
-    void publishPreview(CImageBasis *image);
+    size_t thumbnailSize = 0;
+    void publishPreview(CImageBasis *image, bool annotated = false);
 public:
 #endif
 
